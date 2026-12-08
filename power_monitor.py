@@ -38,22 +38,21 @@ CPU_PEAK_W = 95.0
 
 # Standard-Preise, falls noch nichts gespeichert ist
 DEFAULT_ARBEITSPREIS = 0.35   # €/kWh
-DEFAULT_GRUNDPREIS = 9.0      # €/Monat
 PREIS_DATEI = Path(__file__).parent / "preis.json"
 
 
 def load_preis():
-    """Liest (arbeitspreis €/kWh, grundpreis €/Monat) aus preis.json."""
+    """Liest den Arbeitspreis (€/kWh) aus preis.json."""
     try:
         d = json.loads(PREIS_DATEI.read_text(encoding="utf-8"))
-        return (float(d["arbeitspreis"]), float(d["grundpreis"]))
+        return float(d["arbeitspreis"])
     except (OSError, KeyError, ValueError, TypeError):
-        return DEFAULT_ARBEITSPREIS, DEFAULT_GRUNDPREIS
+        return DEFAULT_ARBEITSPREIS
 
 
-def save_preis(arbeitspreis, grundpreis):
+def save_preis(arbeitspreis):
     PREIS_DATEI.write_text(
-        json.dumps({"arbeitspreis": arbeitspreis, "grundpreis": grundpreis}),
+        json.dumps({"arbeitspreis": arbeitspreis}),
         encoding="utf-8",
     )
 
@@ -193,7 +192,7 @@ class CpuLoadEstimate:
 
 
 class EuroZaehler:
-    """Mittelt den Stromverbrauch seit Programmstart in Euro (inkl. Grundpreis-Anteil)."""
+    """Mittelt den Stromverbrauch seit Programmstart in Euro."""
 
     STUNDEN_PRO_MONAT = 30.44 * 24.0  # ≈ 730 h
 
@@ -209,10 +208,7 @@ class EuroZaehler:
         self._t = now
 
     def euro(self):
-        m = self.monitor
-        monats_anteil = (time.monotonic() - m.start) / (self.STUNDEN_PRO_MONAT * 3600.0)
-        return (self.energy_wh / 1000.0 * m.arbeitspreis
-                + m.grundpreis * monats_anteil)
+        return self.energy_wh / 1000.0 * self.monitor.arbeitspreis
 
 
 class PowerMonitor:
@@ -222,12 +218,11 @@ class PowerMonitor:
         self.gpu = NvidiaGpu()
         self.cpu_est = CpuLoadEstimate()
         self.start = time.monotonic()
-        self.arbeitspreis, self.grundpreis = load_preis()
+        self.arbeitspreis = load_preis()
 
     def euro_pro_stunde(self, total_w):
         """Hochrechnung: was würde 1 h bei diesem Verbrauch kosten?"""
-        return total_w / 1000.0 * self.arbeitspreis \
-            + self.grundpreis / EuroZaehler.STUNDEN_PRO_MONAT
+        return total_w / 1000.0 * self.arbeitspreis
 
     def sample(self):
         """Liefert dict {komponente: watt} inkl. Gesamtsumme."""

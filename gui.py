@@ -53,6 +53,9 @@ GTK.gtk_window_set_default_size.argtypes = [V, I, I]
 GTK.gtk_window_set_position.argtypes = [V, I]
 GTK.gtk_widget_set_hexpand.argtypes = [V, I]
 GTK.gtk_widget_set_vexpand.argtypes = [V, I]
+for _fn in ("gtk_widget_set_margin_start", "gtk_widget_set_margin_top",
+            "gtk_widget_set_margin_end", "gtk_widget_set_margin_bottom"):
+    getattr(GTK, _fn).argtypes = [V, I]
 
 # Widgets für die Preis-Zeile (Entries + Button + Labels)
 GTK.gtk_box_new.argtypes = [I, I]          # orientation, spacing
@@ -170,6 +173,11 @@ class App:
     def _build_window(self):
         self.win = GTK.gtk_window_new(0)  # GTK_WINDOW_TOPLEVEL
         GTK.gtk_window_set_title(self.win, b"Strommonitor")
+        import os
+        icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.png")
+        if os.path.exists(icon):
+            GTK.gtk_window_set_icon_from_file.argtypes = [V, ctypes.c_char_p, V]
+            GTK.gtk_window_set_icon_from_file(self.win, icon.encode(), None)
         GTK.gtk_window_set_default_size(self.win, 640, 560)
         GTK.gtk_window_set_position(self.win, 1)  # GTK_WIN_POS_CENTER
         self._connect(self.win, "destroy", lambda *_: GTK.gtk_main_quit())
@@ -178,9 +186,11 @@ class App:
         root = GTK.gtk_box_new(1, 0)
         GTK.gtk_container_add(self.win, root)
 
-        # --- Preis-Zeile: Arbeitspreis + Grundpreis + Speichern
-        arbeits, grund = load_preis()
+        # --- Preis-Zeile: Arbeitspreis + Speichern (direkt daneben)
+        arbeits = load_preis()
         row = GTK.gtk_box_new(0, 6)
+        GTK.gtk_widget_set_margin_start(row, 14)
+        GTK.gtk_widget_set_margin_top(row, 8)
         GTK.gtk_box_pack_start(root, row, False, False, 0)
 
         lbl1 = GTK.gtk_label_new(b"Arbeitspreis c/kWh:")
@@ -189,13 +199,6 @@ class App:
         GTK.gtk_entry_set_width_chars(self.ent_arbeits, 6)
         GTK.gtk_entry_set_text(self.ent_arbeits, f"{arbeits * 100:.1f}".encode())
         GTK.gtk_box_pack_start(row, self.ent_arbeits, False, False, 0)
-
-        lbl2 = GTK.gtk_label_new(b"Grundpreis \xe2\x82\xac/Monat:")
-        GTK.gtk_box_pack_start(row, lbl2, False, False, 0)
-        self.ent_grund = GTK.gtk_entry_new()
-        GTK.gtk_entry_set_width_chars(self.ent_grund, 5)
-        GTK.gtk_entry_set_text(self.ent_grund, f"{grund:.2f}".encode())
-        GTK.gtk_box_pack_start(row, self.ent_grund, False, False, 0)
 
         btn = GTK.gtk_button_new_with_label(b"Speichern")
         GTK.gtk_box_pack_start(row, btn, False, False, 0)
@@ -220,13 +223,8 @@ class App:
             arbeits = float(self._entry_text(self.ent_arbeits).replace(",", ".")) / 100.0
         except ValueError:
             arbeits = self.mon.arbeitspreis
-        try:
-            grund = float(self._entry_text(self.ent_grund).replace(",", "."))
-        except ValueError:
-            grund = self.mon.grundpreis
         self.mon.arbeitspreis = arbeits
-        self.mon.grundpreis = grund
-        save_preis(arbeits, grund)
+        save_preis(arbeits)
         GTK.gtk_widget_queue_draw(self.area)
 
     @staticmethod

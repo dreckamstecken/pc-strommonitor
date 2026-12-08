@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Strommonitor
+Comment=Stromverbrauch des PCs live anzeigen
+Exec=python3 /media/aidonis/SSD1/KI-generiert/strommonitor/gui.py
+Icon=/media/aidonis/SSD1/KI-generiert/strommonitor/icon.png
+Terminal=false
+Categories=Utility;Monitor;
