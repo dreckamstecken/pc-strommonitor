@@ -81,6 +81,28 @@ def read_file(path):
         return None
 
 
+def cpu_model():
+    """Erkannten CPU-Namen aus /proc/cpuinfo lesen (z. B. 'AMD Ryzen 7 …')."""
+    txt = read_file("/proc/cpuinfo")
+    if txt:
+        for line in txt.splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    return None
+
+
+def gpu_model():
+    """Erkannten GPU-Namen via nvidia-smi lesen (z. B. 'NVIDIA GeForce RTX 2080')."""
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.strip()
+        return out.splitlines()[0].strip() if out else None
+    except (FileNotFoundError, IndexError, OSError):
+        return None
+
+
 def find_hwmon():
     """Gibt (hwmon_dir, typ) für k10temp/zenpower und asus-board zurück."""
     cpu = board = None

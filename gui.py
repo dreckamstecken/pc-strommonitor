@@ -10,6 +10,7 @@ import time
 from collections import deque
 
 from power_monitor import (PowerMonitor, EuroZaehler, load_preis, save_preis,
+                           cpu_model, gpu_model,
                            BG, CARD, FG, SUB, ACCENT, COLORS, HISTORY, POLL_MS, WIDGET_ROWS)
 
 GLIB = ctypes.CDLL("libglib-2.0.so.0")
@@ -161,6 +162,7 @@ class App:
         self.latest = {k: 0.0 for k in list(WIDGET_ROWS) + ["Gesamt"]}
         self.start = time.monotonic()
         self.sparks = {}   # komponente -> deque von Punkten für Sparkline
+        self._hw = {"CPU": cpu_model(), "GPU": gpu_model()}  # erkannte Modellnamen
         self._build_window()
 
     # ------------------------------------------------------------ GTK aufbauen
@@ -181,11 +183,11 @@ class App:
         row = GTK.gtk_box_new(0, 6)
         GTK.gtk_box_pack_start(root, row, False, False, 0)
 
-        lbl1 = GTK.gtk_label_new(b"Arbeitspreis \xe2\x82\xac/kWh:")
+        lbl1 = GTK.gtk_label_new(b"Arbeitspreis c/kWh:")
         GTK.gtk_box_pack_start(row, lbl1, False, False, 0)
         self.ent_arbeits = GTK.gtk_entry_new()
         GTK.gtk_entry_set_width_chars(self.ent_arbeits, 6)
-        GTK.gtk_entry_set_text(self.ent_arbeits, f"{arbeits:.4f}".encode())
+        GTK.gtk_entry_set_text(self.ent_arbeits, f"{arbeits * 100:.1f}".encode())
         GTK.gtk_box_pack_start(row, self.ent_arbeits, False, False, 0)
 
         lbl2 = GTK.gtk_label_new(b"Grundpreis \xe2\x82\xac/Monat:")
@@ -215,7 +217,7 @@ class App:
     def _save_prices(self):
         """Entries lesen, speichern, live übernehmen + neu zeichnen."""
         try:
-            arbeits = float(self._entry_text(self.ent_arbeits).replace(",", "."))
+            arbeits = float(self._entry_text(self.ent_arbeits).replace(",", ".")) / 100.0
         except ValueError:
             arbeits = self.mon.arbeitspreis
         try:
@@ -297,14 +299,17 @@ class App:
         self._text(cr, x + 40, y + h / 2 - 6, name, 15, FG, bold=True)
 
         val = self.latest.get(name, 0.0)
-        self._text(cr, x + 40, y + h / 2 + 14,
-                   self._share_text(val, self.latest["Gesamt"]), 11, SUB)
+        sub = self._share_text(val, self.latest["Gesamt"])
+        hw = self._hw.get(name)
+        if hw:
+            sub = f"{sub}  ·  {hw}"
+        self._text(cr, x + 40, y + h / 2 + 14, sub, 11, SUB)
 
-        # Mini-Sparkline rechts
-        self._sparkline(cr, x + w - 200, y + h / 2 - 20, 190, 40, name, col)
+        # Wert als Text links neben der Sparkline
+        self._text_right(cr, x + w - 175, y + h / 2 + 5, f"{val:5.1f} W", 18, col, bold=True)
 
-        # Wert groß rechts
-        self._text(cr, x + w - 130, y + h / 2 + 5, f"{val:5.1f} W", 18, col, bold=True)
+        # Mini-Sparkline ganz rechts
+        self._sparkline(cr, x + w - 160, y + h / 2 - 20, 150, 40, name, col)
 
     def _share_text(self, val, total):
         if total <= 0:
@@ -367,12 +372,12 @@ class App:
         cr.move_to(x, y)
         cr.show_text(text)
 
-    def _text_right(self, cr, x_right, y, text, size, color):
+    def _text_right(self, cr, x_right, y, text, size, color, bold=False):
         """Text dessen rechte Kante an x_right bündig ist."""
-        cr.select_font_face("Sans", 0, 0)
+        cr.select_font_face("Sans", 0, 1 if bold else 0)
         cr.set_font_size(size)
         ext = cr.text_extents(text)
-        self._text(cr, x_right - ext.width, y, text, size, color)
+        self._text(cr, x_right - ext.width, y, text, size, color, bold)
 
     @staticmethod
     def _fmt_dur(seconds):
