@@ -10,8 +10,8 @@ import time
 from collections import deque
 
 from power_monitor import (PowerMonitor, EuroZaehler, load_preis, save_preis,
-                           cpu_model, gpu_model,
-                           BG, CARD, FG, SUB, ACCENT, COLORS, HISTORY, POLL_MS, WIDGET_ROWS)
+                           cpu_model, gpu_model, color_for,
+                           BG, CARD, FG, SUB, ACCENT, HISTORY, POLL_MS)
 
 GLIB = ctypes.CDLL("libglib-2.0.so.0")
 GOBJ = ctypes.CDLL("libgobject-2.0.so.0")
@@ -161,8 +161,9 @@ class App:
     def __init__(self):
         self.mon = PowerMonitor()
         self.euro_z = EuroZaehler(self.mon)
-        self.samples = {k: deque(maxlen=HISTORY) for k in list(WIDGET_ROWS) + ["Gesamt"]}
-        self.latest = {k: 0.0 for k in list(WIDGET_ROWS) + ["Gesamt"]}
+        rows = self.mon.rows  # dynamisch: CPU/GPU/RAM + erkannte SSDs + Mainboard
+        self.samples = {k: deque(maxlen=HISTORY) for k in rows + ["Gesamt"]}
+        self.latest = {k: 0.0 for k in rows + ["Gesamt"]}
         self.start = time.monotonic()
         self.sparks = {}   # komponente -> deque von Punkten für Sparkline
         self._hw = {"CPU": cpu_model(), "GPU": gpu_model()}  # erkannte Modellnamen
@@ -178,7 +179,9 @@ class App:
         if os.path.exists(icon):
             GTK.gtk_window_set_icon_from_file.argtypes = [V, ctypes.c_char_p, V]
             GTK.gtk_window_set_icon_from_file(self.win, icon.encode(), None)
-        GTK.gtk_window_set_default_size(self.win, 640, 560)
+        # Höhe passend zur Anzahl erkannten Komponenten
+        h = 180 + len(self.mon.rows) * 74 + 40
+        GTK.gtk_window_set_default_size(self.win, 640, h)
         GTK.gtk_window_set_position(self.win, 1)  # GTK_WIN_POS_CENTER
         self._connect(self.win, "destroy", lambda *_: GTK.gtk_main_quit())
 
@@ -274,13 +277,13 @@ class App:
         # --- Karten pro Komponente
         y = 180
         row_h = 74
-        for name in WIDGET_ROWS:
+        for name in self.mon.rows:
             self._card(cr, pad, y, w - 2 * pad, row_h - 8, name)
             y += row_h
 
         # --- Fußnote
         self._text(cr, pad, h - 14,
-                   "CPU: RAPL · GPU: nvidia-smi · RAM/NVMe/Mainboard: Schätzwerte (anpassbar in power_monitor.py)",
+                   "CPU: RAPL · GPU: nvidia-smi · RAM/SSD/Mainboard: Schätzwerte (anpassbar in power_monitor.py)",
                    10, SUB)
         return 0
 
@@ -292,7 +295,7 @@ class App:
         cr.set_line_width(1)
         cr.stroke()
 
-        col = COLORS.get(name, FG)
+        col = color_for(name, self.mon.rows)
         self._circle(cr, x + 20, y + h / 2, 6, col)
         self._text(cr, x + 40, y + h / 2 - 6, name, 15, FG, bold=True)
 

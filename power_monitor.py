@@ -5,7 +5,7 @@ Strommonitor – zeigt den Stromverbrauch des PCs live an.
 Komponenten:
   CPU   : gemessen über RAPL (energy_counter) bzw. Schätzwert aus CPU-Last
   GPU   : gemessen über nvidia-smi (power.draw)
-  Rest  : Schätzwerte (RAM, NVMe, Mainboard & Lüfter) – unten anpassbar
+  Rest  : Schätzwerte (RAM, SSDs, Mainboard & Lüfter) – unten anpassbar
 
 Start:   python3 power_monitor.py     (GUI)
          python3 power_monitor.py --cli  (einmaliger Testlauf in der Konsole)
@@ -24,11 +24,10 @@ from pathlib import Path
 POLL_MS = 1000          # Abfrageintervall in Millisekunden
 HISTORY = 120           # Anzahl Punkte im Schaubild (~2 Minuten)
 
-WIDGET_ROWS = ("CPU", "GPU", "RAM", "NVMe", "Mainboard & Lüfter")
-
 # Schätzwerte in Watt – hier anpassen, falls bekannt:
 EST_RAM = 3.0
-EST_NVME = 4.0
+EST_NVME = 4.0          # NVMe-SSD
+EST_SATA = 2.0          # SATA-SSD (2,5"-Platte)
 EST_BOARD = 12.0        # Mainboard, Lüfter, Netzwerkverluste etc.
 EST_GPU = 15.0          # Fallback, falls nvidia-smi nicht verfügbar
 
@@ -66,9 +65,18 @@ COLORS = {
     "CPU": "#89b4fa",
     "GPU": "#f38ba8",
     "RAM": "#cba6f7",
-    "NVMe": "#94e2d5",
     "Mainboard & Lüfter": "#a6e3a1",
 }
+# Ersatzfarben für dynamisch erkannte Komponenten (z. B. einzelne SSDs)
+FALLBACK_COLORS = ["#94e2d5", "#f5c2e7", "#fab387", "#b4befe", "#eba0ac"]
+
+
+def color_for(name, rows):
+    """Farbe für eine Komponente – bekannt aus COLORS, sonst Ersatzpalette."""
+    if name in COLORS:
+        return COLORS[name]
+    i = rows.index(name) if name in rows else 0
+    return FALLBACK_COLORS[i % len(FALLBACK_COLORS)]
 
 # ---------------------------------------------------------------- Messung
 
@@ -100,6 +108,28 @@ def gpu_model():
         return out.splitlines()[0].strip() if out else None
     except (FileNotFoundError, IndexError, OSError):
         return None
+
+
+def find_ssd():
+    """Findet nicht-flüchtige Laufwerke unter /sys/block und liefert
+    [(Anzeigename, Schätzwert_W), …] – z. B. [('Samsung SSD 970 EVO Plus 2TB', 4.0)]."""
+    out = []
+    seen = {}
+    for pattern in ("/sys/block/nvme*", "/sys/block/sd*"):
+        for dev in sorted(glob.glob(pattern)):
+            name = Path(dev).name
+            if read_file(dev + "/queue/rotational") != "0":
+                continue  # HDD überspringen
+            model = (read_file(dev + "/device/model")
+                     or read_file(dev + "/device/product_name") or name).strip()
+            if model in seen:  # doppelte Modellnamen eindeutig machen
+                seen[model] += 1
+                model = f"{model} ({name})"
+            else:
+                seen[model] = 1
+            est = EST_NVME if name.startswith("nvme") else EST_SATA
+            out.append((model, est))
+    return out
 
 
 def find_hwmon():
@@ -219,6 +249,11 @@ class PowerMonitor:
         self.cpu_est = CpuLoadEstimate()
         self.start = time.monotonic()
         self.arbeitspreis = load_preis()
+        # SSDs dynamisch erkennen: jede erkannte SSD bekommt eine eigene Zeile
+        self.ssds = find_ssd()
+        self.rows = (["CPU", "GPU", "RAM"]
+                     + [name for name, _ in self.ssds]
+                     + ["Mainboard & Lüfter"])
 
     def euro_pro_stunde(self, total_w):
         """Hochrechnung: was würde 1 h bei diesem Verbrauch kosten?"""
@@ -232,13 +267,10 @@ class PowerMonitor:
         gpu = self.gpu.read()
         if gpu is None:
             gpu = EST_GPU
-        result = {
-            "CPU": cpu,
-            "GPU": gpu,
-            "RAM": EST_RAM,
-            "NVMe": EST_NVME,
-            "Mainboard & Lüfter": EST_BOARD,
-        }
+        result = {"CPU": cpu, "GPU": gpu, "RAM": EST_RAM}
+        for name, est in self.ssds:
+            result[name] = est
+        result["Mainboard & Lüfter"] = EST_BOARD
         result["Gesamt"] = sum(result.values())
         return result
 
