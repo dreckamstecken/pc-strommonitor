@@ -1,0 +1,52 @@
+# PC-Strommonitor
+
+Live-Stromverbrauchsmessung für Desktop-PCs (Linux) — eine kleine GTK-3/Cairo-GUI,
+die den Verbrauch pro Komponente anzeigt.
+
+![Icon](icon.png)
+
+## Features
+
+- **CPU** via Intel/AMD RAPL (`/sys/class/powercap/`) — echte Messung
+- **GPU** via `nvidia-smi` — echte Messung
+- **RAM, SSDs, Mainboard & Lüfter** — anpassbare Schätzwerte
+- **SSDs werden dynamisch erkannt** (`/sys/block/`, NVMe vs. SATA)
+- Sparklines pro Komponente, Gesamtsparkline, Hochrechnung €/h
+- Laufender Euro-Mitzähler für die aktuelle Sitzung
+- Arbeitspreis (c/kWh) direkt im Fenster einstellbar, wird in `preis.json` gespeichert
+- Dunkel-Design nach Catppuccin Mocha
+
+## Voraussetzungen
+
+- Python 3 mit `ctypes` (stdlib)
+- GTK 3 + Cairo Systembibliotheken (keine Python-Bindings nötig — ctypes direkt)
+- Optional: `nvidia-smi` für GPU-Messung
+
+## Start
+
+```sh
+python3 gui.py
+```
+
+oder per Desktop-Datei `strommonitor.desktop`.
+
+## Dateien
+
+| Datei | Zweck |
+|---|---|
+| `power_monitor.py` | Messlogik: RAPL, nvidia-smi, SSD-Erkennung, Preis, Schätzwerte |
+| `gui.py` | GTK-3-ctypes-GUI mit Sparklines |
+| `make_icon.py` | Generiert `icon.png` (Cairo, 256×256) |
+| `strommonitor.desktop` | Desktop-Verknüpfung |
+| `preis.json` | Arbeitspreis (zur Laufzeit erzeugt) |
+
+## Versionierung
+
+Entwickelt in sechs Snapshots, alle als Tags erhalten:
+
+- `v1.0.0` – Grundversion: CPU/GPU/RAM/Mainboard, Sparklines, Euro-Zähler
+- `v1.1.0` – Icon, Hardware-Namen, Einzelwerte als Text
+- `v1.2.0` – Preis-UI umgebaut (nur Arbeitspreis)
+- `v1.3.0` – Feinschliff Layout
+- `v1.4.0` – Snapshot-Stand vor SSD-Dynamik
+- `v1.5.0` – Dynamische SSD-Erkennung, Fensterhöhe skaliert automatisch
