@@ -9,11 +9,15 @@ Komponenten:
 
 Start:   python3 power_monitor.py     (GUI)
          python3 power_monitor.py --cli  (einmaliger Testlauf in der Konsole)
+
+Preise werden im GUI-Fenster eingetragen und in preis.json gespeichert.
 """
 
 import glob
+import json
 import subprocess
 import time
+from pathlib import Path
 
 # ---------------------------------------------------------------- Konfiguration
 
@@ -31,6 +35,27 @@ EST_GPU = 15.0          # Fallback, falls nvidia-smi nicht verfügbar
 # Fallback-CPU: Lastabhängige Schätzung, falls kein RAPL vorhanden
 CPU_IDLE_W = 8.0
 CPU_PEAK_W = 95.0
+
+# Standard-Preise, falls noch nichts gespeichert ist
+DEFAULT_ARBEITSPREIS = 0.35   # €/kWh
+DEFAULT_GRUNDPREIS = 9.0      # €/Monat
+PREIS_DATEI = Path(__file__).parent / "preis.json"
+
+
+def load_preis():
+    """Liest (arbeitspreis €/kWh, grundpreis €/Monat) aus preis.json."""
+    try:
+        d = json.loads(PREIS_DATEI.read_text(encoding="utf-8"))
+        return (float(d["arbeitspreis"]), float(d["grundpreis"]))
+    except (OSError, KeyError, ValueError, TypeError):
+        return DEFAULT_ARBEITSPREIS, DEFAULT_GRUNDPREIS
+
+
+def save_preis(arbeitspreis, grundpreis):
+    PREIS_DATEI.write_text(
+        json.dumps({"arbeitspreis": arbeitspreis, "grundpreis": grundpreis}),
+        encoding="utf-8",
+    )
 
 # Farbpalette (Catppuccin Mocha)
 BG = "#1e1e2e"
@@ -145,6 +170,29 @@ class CpuLoadEstimate:
         return CPU_IDLE_W + load * (CPU_PEAK_W - CPU_IDLE_W)
 
 
+class EuroZaehler:
+    """Mittelt den Stromverbrauch seit Programmstart in Euro (inkl. Grundpreis-Anteil)."""
+
+    STUNDEN_PRO_MONAT = 30.44 * 24.0  # ≈ 730 h
+
+    def __init__(self, monitor):
+        self.monitor = monitor
+        self.energy_wh = 0.0
+        self._t = time.monotonic()
+
+    def tick(self, total_w):
+        """Energy-Zähler fortsetzen (bei jedem GUI-Tick aufrufen)."""
+        now = time.monotonic()
+        self.energy_wh += max(0.0, now - self._t) * total_w / 3600.0
+        self._t = now
+
+    def euro(self):
+        m = self.monitor
+        monats_anteil = (time.monotonic() - m.start) / self.STUNDEN_PRO_MONAT
+        return (self.energy_wh / 1000.0 * m.arbeitspreis
+                + m.grundpreis * monats_anteil)
+
+
 class PowerMonitor:
     def __init__(self):
         self.rapl = Meter()
@@ -152,6 +200,12 @@ class PowerMonitor:
         self.gpu = NvidiaGpu()
         self.cpu_est = CpuLoadEstimate()
         self.start = time.monotonic()
+        self.arbeitspreis, self.grundpreis = load_preis()
+
+    def euro_pro_stunde(self, total_w):
+        """Hochrechnung: was würde 1 h bei diesem Verbrauch kosten?"""
+        return total_w / 1000.0 * self.arbeitspreis \
+            + self.grundpreis / EuroZaehler.STUNDEN_PRO_MONAT
 
     def sample(self):
         """Liefert dict {komponente: watt} inkl. Gesamtsumme."""

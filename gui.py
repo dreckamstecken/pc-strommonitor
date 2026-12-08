@@ -9,7 +9,8 @@ import math
 import time
 from collections import deque
 
-from power_monitor import PowerMonitor, BG, CARD, FG, SUB, ACCENT, COLORS, HISTORY, POLL_MS, WIDGET_ROWS
+from power_monitor import (PowerMonitor, EuroZaehler, load_preis, save_preis,
+                           BG, CARD, FG, SUB, ACCENT, COLORS, HISTORY, POLL_MS, WIDGET_ROWS)
 
 GLIB = ctypes.CDLL("libglib-2.0.so.0")
 GOBJ = ctypes.CDLL("libgobject-2.0.so.0")
@@ -52,12 +53,27 @@ GTK.gtk_window_set_position.argtypes = [V, I]
 GTK.gtk_widget_set_hexpand.argtypes = [V, I]
 GTK.gtk_widget_set_vexpand.argtypes = [V, I]
 
+# Widgets für die Preis-Zeile (Entries + Button + Labels)
+GTK.gtk_box_new.argtypes = [I, I]          # orientation, spacing
+GTK.gtk_box_new.restype = V
+GTK.gtk_box_pack_start.argtypes = [V, V, I, I, I]
+GTK.gtk_entry_new.restype = V
+GTK.gtk_entry_get_text.argtypes = [V]
+GTK.gtk_entry_get_text.restype = ctypes.c_char_p
+GTK.gtk_entry_set_text.argtypes = [V, ctypes.c_char_p]
+GTK.gtk_entry_set_width_chars.argtypes = [V, I]
+GTK.gtk_button_new_with_label.argtypes = [ctypes.c_char_p]
+GTK.gtk_button_new_with_label.restype = V
+GTK.gtk_label_new.argtypes = [ctypes.c_char_p]
+GTK.gtk_label_new.restype = V
+
 # GTK-Draw-Signal: (widget, cr, data) -> gboolean
 DRAW_FUNC = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
 TICK_FUNC = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p)
+CLICK_FUNC = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p)  # "clicked"-Signal
 
 GLIB.g_timeout_add_seconds.argtypes = [I, TICK_FUNC, V]
-GOBJ.g_signal_connect_data.argtypes = [V, ctypes.c_char_p, DRAW_FUNC, V, V, I]
+GOBJ.g_signal_connect_data.argtypes = [V, ctypes.c_char_p, V, V, V, I]  # V: erlaubt DRAW_FUNC + CLICK_FUNC
 
 
 def hex_rgb(h):
@@ -140,6 +156,7 @@ class Cairo:
 class App:
     def __init__(self):
         self.mon = PowerMonitor()
+        self.euro_z = EuroZaehler(self.mon)
         self.samples = {k: deque(maxlen=HISTORY) for k in list(WIDGET_ROWS) + ["Gesamt"]}
         self.latest = {k: 0.0 for k in list(WIDGET_ROWS) + ["Gesamt"]}
         self.start = time.monotonic()
@@ -155,17 +172,65 @@ class App:
         GTK.gtk_window_set_position(self.win, 1)  # GTK_WIN_POS_CENTER
         self._connect(self.win, "destroy", lambda *_: GTK.gtk_main_quit())
 
+        # Root: vertikale Box → Preis-Zeile oben, Zeichenfläche darunter
+        root = GTK.gtk_box_new(1, 0)
+        GTK.gtk_container_add(self.win, root)
+
+        # --- Preis-Zeile: Arbeitspreis + Grundpreis + Speichern
+        arbeits, grund = load_preis()
+        row = GTK.gtk_box_new(0, 6)
+        GTK.gtk_box_pack_start(root, row, False, False, 0)
+
+        lbl1 = GTK.gtk_label_new(b"Arbeitspreis \xe2\x82\xac/kWh:")
+        GTK.gtk_box_pack_start(row, lbl1, False, False, 0)
+        self.ent_arbeits = GTK.gtk_entry_new()
+        GTK.gtk_entry_set_width_chars(self.ent_arbeits, 6)
+        GTK.gtk_entry_set_text(self.ent_arbeits, f"{arbeits:.4f}".encode())
+        GTK.gtk_box_pack_start(row, self.ent_arbeits, False, False, 0)
+
+        lbl2 = GTK.gtk_label_new(b"Grundpreis \xe2\x82\xac/Monat:")
+        GTK.gtk_box_pack_start(row, lbl2, False, False, 0)
+        self.ent_grund = GTK.gtk_entry_new()
+        GTK.gtk_entry_set_width_chars(self.ent_grund, 5)
+        GTK.gtk_entry_set_text(self.ent_grund, f"{grund:.2f}".encode())
+        GTK.gtk_box_pack_start(row, self.ent_grund, False, False, 0)
+
+        btn = GTK.gtk_button_new_with_label(b"Speichern")
+        GTK.gtk_box_pack_start(row, btn, False, False, 0)
+        self._save_cb = CLICK_FUNC(lambda w, d=None: self._save_prices())
+        GOBJ.g_signal_connect_data(btn, b"clicked", self._save_cb, None, None, 0)
+
         # Zeichenfläche
         self.area = GTK.gtk_drawing_area_new()
         GTK.gtk_widget_set_hexpand(self.area, True)
         GTK.gtk_widget_set_vexpand(self.area, True)
         self._draw_cb = self._connect(self.area, "draw", self._on_draw)
-        GTK.gtk_container_add(self.win, self.area)
+        GTK.gtk_box_pack_start(root, self.area, True, True, 0)
 
         # Timer: 1× pro Sekunde messen + neu zeichnen
         self._tick_cb = TICK_FUNC(self._on_tick)
         GLIB.g_timeout_add_seconds(1, self._tick_cb, None)
         self._on_tick()  # sofort erste Messung, damit nicht 1 s lang „0.0 W" steht
+
+    def _save_prices(self):
+        """Entries lesen, speichern, live übernehmen + neu zeichnen."""
+        try:
+            arbeits = float(self._entry_text(self.ent_arbeits).replace(",", "."))
+        except ValueError:
+            arbeits = self.mon.arbeitspreis
+        try:
+            grund = float(self._entry_text(self.ent_grund).replace(",", "."))
+        except ValueError:
+            grund = self.mon.grundpreis
+        self.mon.arbeitspreis = arbeits
+        self.mon.grundpreis = grund
+        save_preis(arbeits, grund)
+        GTK.gtk_widget_queue_draw(self.area)
+
+    @staticmethod
+    def _entry_text(entry):
+        t = GTK.gtk_entry_get_text(entry)
+        return t.decode("utf-8") if t else ""
 
     def _connect(self, widget, signal, cb):
         f = DRAW_FUNC(cb)
@@ -179,6 +244,7 @@ class App:
         for k, v in r.items():
             self.latest[k] = v
             self.samples[k].append(v)
+        self.euro_z.tick(self.latest["Gesamt"])
         GTK.gtk_widget_queue_draw(self.area)
         return True  # Timer weiterlaufen lassen
 
@@ -195,10 +261,12 @@ class App:
         # --- Kopf: Gesamtwert
         total = self.latest["Gesamt"]
         self._text(cr, pad, 34, f"{total:5.1f} W", 30, FG, bold=True)
-        self._text(cr, pad, 58, "Gesamtverbrauch", 12, SUB)
+        euh = self.mon.euro_pro_stunde(total)
+        self._text(cr, pad, 58, f"Gesamtverbrauch  ·  Hochrechnung ≈ {euh:.3f} €/h", 12, SUB)
         elapsed = time.monotonic() - self.start
         self._text_right(cr, w - pad, 34, self._fmt_dur(elapsed), 16, ACCENT)
-        self._text_right(cr, w - pad, 54, "laufende Sitzung", 11, SUB)
+        self._text_right(cr, w - pad, 54,
+                         f"laufende Sitzung  ·  {self.euro_z.euro():.4f} €", 11, SUB)
 
         # --- Sparkline für Gesamt
         self._sparkline(cr, pad, 80, w - 2 * pad, 70, "Gesamt", ACCENT)
