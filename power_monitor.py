@@ -210,7 +210,7 @@ class EuroZaehler:
 
     def euro(self):
         m = self.monitor
-        monats_anteil = (time.monotonic() - m.start) / self.STUNDEN_PRO_MONAT
+        monats_anteil = (time.monotonic() - m.start) / (self.STUNDEN_PRO_MONAT * 3600.0)
         return (self.energy_wh / 1000.0 * m.arbeitspreis
                 + m.grundpreis * monats_anteil)
 

@@ -264,7 +264,7 @@ class App:
         total = self.latest["Gesamt"]
         self._text(cr, pad, 34, f"{total:5.1f} W", 30, FG, bold=True)
         euh = self.mon.euro_pro_stunde(total)
-        self._text(cr, pad, 58, f"Gesamtverbrauch  ·  Hochrechnung ≈ {euh:.3f} €/h", 12, SUB)
+        self._text(cr, pad, 58, f"Gesamtverbrauch  ·  Hochrechnung ~{euh:.3f} €/h", 12, SUB)
         elapsed = time.monotonic() - self.start
         self._text_right(cr, w - pad, 34, self._fmt_dur(elapsed), 16, ACCENT)
         self._text_right(cr, w - pad, 54,
