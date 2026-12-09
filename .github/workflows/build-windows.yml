@@ -20,7 +20,7 @@ jobs:
 
       - name: PyInstaller
         run: |
-          pip install pyinstaller
+          pip install pyinstaller pillow
           pyinstaller --onefile --windowed --name Strommonitor `
             --icon icon.png `
             --hidden-import ctypes `
