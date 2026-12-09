@@ -12,7 +12,7 @@ from collections import deque
 
 from power_monitor import (PowerMonitor, EuroZaehler, load_preis, save_preis,
                            cpu_model, gpu_model, color_for, IS_WINDOWS,
-                           BG, CARD, FG, SUB, ACCENT, HISTORY, POLL_MS)
+                           Theme, set_theme, HISTORY, POLL_MS)
 
 # Kandidaten pro Bibliothek: Linux-soname zuerst, dann Windows-DLL-Namen.
 # Unter Windows liegen die DLLs je nach Installation in verschiedenen
@@ -91,8 +91,10 @@ GTK.gtk_entry_set_text.argtypes = [V, ctypes.c_char_p]
 GTK.gtk_entry_set_width_chars.argtypes = [V, I]
 GTK.gtk_button_new_with_label.argtypes = [ctypes.c_char_p]
 GTK.gtk_button_new_with_label.restype = V
+GTK.gtk_button_set_label.argtypes = [V, ctypes.c_char_p]
 GTK.gtk_label_new.argtypes = [ctypes.c_char_p]
 GTK.gtk_label_new.restype = V
+GTK.gtk_box_pack_end.argtypes = [V, V, I, I, I]
 
 # GTK-Draw-Signal: (widget, cr, data) -> gboolean
 DRAW_FUNC = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
@@ -231,6 +233,14 @@ class App:
         self._save_cb = CLICK_FUNC(lambda w, d=None: self._save_prices())
         GOBJ.g_signal_connect_data(btn, b"clicked", self._save_cb, None, None, 0)
 
+        # --- Dark-/Light-Mode-Toggle
+        self._dark = True
+        self.theme_btn = GTK.gtk_button_new_with_label("\u2600 Hell".encode())
+        GTK.gtk_box_pack_start(row, self.theme_btn, False, False, 0)
+        self._theme_cb = CLICK_FUNC(lambda w, d=None: self._toggle_theme())
+        GOBJ.g_signal_connect_data(self.theme_btn, b"clicked",
+                                   self._theme_cb, None, None, 0)
+
         # Zeichenfläche
         self.area = GTK.gtk_drawing_area_new()
         GTK.gtk_widget_set_hexpand(self.area, True)
@@ -242,6 +252,16 @@ class App:
         self._tick_cb = TICK_FUNC(self._on_tick)
         GLIB.g_timeout_add_seconds(1, self._tick_cb, None)
         self._on_tick()  # sofort erste Messung, damit nicht 1 s lang „0.0 W" steht
+
+    def _toggle_theme(self):
+        """Dark-/Light-Mode umschalten: Palette tauschen + neu zeichnen."""
+        self._dark = not self._dark
+        set_theme(self._dark)
+        GTK.gtk_button_set_label(
+            self.theme_btn,
+            "\u2600 Hell".encode() if self._dark
+            else "\U0001f319 Dunkel".encode())
+        GTK.gtk_widget_queue_draw(self.area)
 
     def _save_prices(self):
         """Entries lesen, speichern, live übernehmen + neu zeichnen."""
@@ -281,21 +301,21 @@ class App:
         w = GTK.gtk_widget_get_allocated_width(widget)
         h = GTK.gtk_widget_get_allocated_height(widget)
 
-        self._fill_rect(cr, 0, 0, w, h, BG)
+        self._fill_rect(cr, 0, 0, w, h, Theme.BG)
 
         pad = 24
         # --- Kopf: Gesamtwert
         total = self.latest["Gesamt"]
-        self._text(cr, pad, 34, f"{total:5.1f} W", 30, FG, bold=True)
+        self._text(cr, pad, 34, f"{total:5.1f} W", 30, Theme.FG, bold=True)
         euh = self.mon.euro_pro_stunde(total)
-        self._text(cr, pad, 58, f"Gesamtverbrauch  ·  Hochrechnung ~{euh:.3f} €/h", 12, SUB)
+        self._text(cr, pad, 58, f"Gesamtverbrauch  ·  Hochrechnung ~{euh:.3f} €/h", 12, Theme.SUB)
         elapsed = time.monotonic() - self.start
-        self._text_right(cr, w - pad, 34, self._fmt_dur(elapsed), 16, ACCENT)
+        self._text_right(cr, w - pad, 34, self._fmt_dur(elapsed), 16, Theme.ACCENT)
         self._text_right(cr, w - pad, 54,
-                         f"laufende Sitzung  ·  {self.euro_z.euro():.4f} €", 11, SUB)
+                         f"laufende Sitzung  ·  {self.euro_z.euro():.4f} €", 11, Theme.SUB)
 
         # --- Sparkline für Gesamt
-        self._sparkline(cr, pad, 80, w - 2 * pad, 70, "Gesamt", ACCENT)
+        self._sparkline(cr, pad, 80, w - 2 * pad, 70, "Gesamt", Theme.ACCENT)
 
         # --- Karten pro Komponente
         y = 180
@@ -307,12 +327,12 @@ class App:
         # --- Fußnote
         self._text(cr, pad, h - 14,
                    "CPU: RAPL · GPU: nvidia-smi · RAM/SSD/Mainboard: Schätzwerte (anpassbar in power_monitor.py)",
-                   10, SUB)
+                   10, Theme.SUB)
         return 0
 
     def _card(self, cr, x, y, w, h, name):
         self._rounded_rect(cr, x, y, w, h, 10)
-        self._fill_current(cr, CARD)
+        self._fill_current(cr, Theme.CARD)
         cr.fill_preserve()
         self._stroke_current(cr, 0.0, 0.0, 0.0, 0.15)
         cr.set_line_width(1)
@@ -320,14 +340,14 @@ class App:
 
         col = color_for(name, self.mon.rows)
         self._circle(cr, x + 20, y + h / 2, 6, col)
-        self._text(cr, x + 40, y + h / 2 - 6, name, 15, FG, bold=True)
+        self._text(cr, x + 40, y + h / 2 - 6, name, 15, Theme.FG, bold=True)
 
         val = self.latest.get(name, 0.0)
         sub = self._share_text(val, self.latest["Gesamt"])
         hw = self._hw.get(name)
         if hw:
             sub = f"{sub}  ·  {hw}"
-        self._text(cr, x + 40, y + h / 2 + 14, sub, 11, SUB)
+        self._text(cr, x + 40, y + h / 2 + 14, sub, 11, Theme.SUB)
 
         # Wert als Text links neben der Sparkline
         self._text_right(cr, x + w - 175, y + h / 2 + 5, f"{val:5.1f} W", 18, col, bold=True)

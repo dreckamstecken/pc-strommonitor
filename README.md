@@ -14,7 +14,8 @@ die den Verbrauch pro Komponente anzeigt.
 - Sparklines pro Komponente, Gesamtsparkline, Hochrechnung €/h
 - Laufender Euro-Mitzähler für die aktuelle Sitzung
 - Arbeitspreis (c/kWh) direkt im Fenster einstellbar, wird in `preis.json` gespeichert
-- Dunkel-Design nach Catppuccin Mocha
+- Dark-/Light-Mode-Umschaltung im Fenster (Catppuccin Mocha / Latte)
+- GPU-Messung auch in der Flatpak-Sandbox (via `flatpak-spawn --host nvidia-smi`)
 
 ## Voraussetzungen
 
@@ -47,7 +48,7 @@ oder per Desktop-Datei `strommonitor.desktop`.
 
 ## Versionierung
 
-Entwickelt in sechs Snapshots, alle als Tags erhalten:
+Entwickelt in sieben Snapshots, alle als Tags erhalten:
 
 - `v1.0.0` – Grundversion: CPU/GPU/RAM/Mainboard, Sparklines, Euro-Zähler
 - `v1.1.0` – Icon, Hardware-Namen, Einzelwerte als Text
@@ -56,3 +57,4 @@ Entwickelt in sechs Snapshots, alle als Tags erhalten:
 - `v1.4.0` – Snapshot-Stand vor SSD-Dynamik
 - `v1.5.0` – Dynamische SSD-Erkennung, Fensterhöhe skaliert automatisch
 - `v1.6.0` – Windows-Port: CPU-Last via `GetSystemTimes`, CPU-Name via Registry, SSDs via PowerShell CIM, GTK3-DLL-Auflösung
+- `v1.7.0` – Dark-/Light-Mode-Toggle (Catppuccin Mocha/Latte), RAPL-Counter-Fix (`energy_uj`), `nvidia-smi` via `flatpak-spawn` in der Flatpak-Sandbox

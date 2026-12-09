@@ -3,7 +3,7 @@
 Strommonitor – zeigt den Stromverbrauch des PCs live an.
 
 Komponenten:
-  CPU   : gemessen über RAPL (energy_counter) bzw. Schätzwert aus CPU-Last
+  CPU   : gemessen über RAPL (energy_uj) bzw. Schätzwert aus CPU-Last
   GPU   : gemessen über nvidia-smi (power.draw)
   Rest  : Schätzwerte (RAM, SSDs, Mainboard & Lüfter) – unten anpassbar
 
@@ -58,12 +58,31 @@ def save_preis(arbeitspreis):
         encoding="utf-8",
     )
 
-# Farbpalette (Catppuccin Mocha)
-BG = "#1e1e2e"
-CARD = "#2a2a3c"
-FG = "#cdd6f4"
-SUB = "#888aa3"
-ACCENT = "#f9e2af"
+# Farbpaletten – dunkel: Catppuccin Mocha, hell: Catppuccin Latte
+_DARK = {"BG": "#1e1e2e", "CARD": "#2a2a3c", "FG": "#cdd6f4",
+         "SUB": "#888aa3", "ACCENT": "#f9e2af"}
+_LIGHT = {"BG": "#eff1f5", "CARD": "#e6e9ef", "FG": "#4c4f69",
+          "SUB": "#7c7f93", "ACCENT": "#df8e1d"}
+
+def set_theme(dark=True):
+    """Aktive Palette umschalten (gui.py nutzt sie über Theme.bg etc.)."""
+    Theme.update(_DARK if dark else _LIGHT)
+
+class Theme:
+    """Mutable Palette: auf dunkel/hell umschaltbar."""
+    BG = _DARK["BG"]
+    CARD = _DARK["CARD"]
+    FG = _DARK["FG"]
+    SUB = _DARK["SUB"]
+    ACCENT = _DARK["ACCENT"]
+
+    @classmethod
+    def update(cls, palette):
+        cls.BG = palette["BG"]
+        cls.CARD = palette["CARD"]
+        cls.FG = palette["FG"]
+        cls.SUB = palette["SUB"]
+        cls.ACCENT = palette["ACCENT"]
 COLORS = {
     "CPU": "#89b4fa",
     "GPU": "#f38ba8",
@@ -111,15 +130,29 @@ def cpu_model():
     return None
 
 
+def _nvidia_smi(args):
+    """nvidia-smi ausführen – auch aus der Flatpak-Sandbox heraus
+    (dann via flatpak-spawn --host auf den Host-Durchreichung)."""
+    if IS_WINDOWS:
+        cmd = ["nvidia-smi"] + args
+    else:
+        cmd = ["nvidia-smi"] + args
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
+            if out.strip():
+                return out
+        except (FileNotFoundError, OSError):
+            pass
+        cmd = ["flatpak-spawn", "--host", "/usr/bin/nvidia-smi"] + args
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
+
+
 def gpu_model():
     """Erkannten GPU-Namen via nvidia-smi lesen (z. B. 'NVIDIA GeForce RTX 2080')."""
     try:
-        out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-            capture_output=True, text=True, timeout=5,
-        ).stdout.strip()
+        out = _nvidia_smi(["--query-gpu=name", "--format=csv,noheader"]).strip()
         return out.splitlines()[0].strip() if out else None
-    except (FileNotFoundError, IndexError, OSError):
+    except (FileNotFoundError, IndexError, OSError, subprocess.TimeoutExpired):
         return None
 
 
@@ -191,10 +224,10 @@ def find_hwmon():
 
 
 def find_rapl():
-    """RAPL-Package- energy_counter (in µJ); Windows: None → CPU-Fallback."""
+    """RAPL-Package- energy_uj (in µJ); Windows: None → CPU-Fallback."""
     if IS_WINDOWS:
         return None
-    p = "/sys/class/powercap/intel-rapl:0/energy_counter"
+    p = "/sys/class/powercap/intel-rapl:0/energy_uj"
     v = read_file(p)
     try:
         return int(v)
@@ -233,7 +266,7 @@ def cpu_load_percent():
 
 
 class Meter:
-    """Wandelt einen energy_counter (µJ) in Watt um."""
+    """Wandelt einen energy_uj-Zählerstand (µJ) in Watt um."""
 
     def __init__(self):
         self.prev_energy = None
@@ -253,24 +286,20 @@ class Meter:
 
 class NvidiaGpu:
     def __init__(self):
+        self.available = False
         try:
-            self.available = subprocess.run(
-                ["nvidia-smi", "--query-gpu=power.draw", "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, timeout=5,
-            ).returncode == 0
-        except FileNotFoundError:
-            self.available = False
+            out = _nvidia_smi(["--query-gpu=power.draw", "--format=csv,noheader,nounits"])
+            self.available = bool(out.strip())
+        except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
+            pass
 
     def read(self):
         if not self.available:
             return None
-        out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=power.draw", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=5,
-        ).stdout.strip()
         try:
-            return float(out.splitlines()[0])
-        except (ValueError, IndexError):
+            out = _nvidia_smi(["--query-gpu=power.draw", "--format=csv,noheader,nounits"])
+            return float(out.strip().splitlines()[0])
+        except (ValueError, IndexError, OSError, subprocess.TimeoutExpired):
             return None
 
 
