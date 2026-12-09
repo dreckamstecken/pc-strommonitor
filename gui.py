@@ -1,22 +1,45 @@
 """GUI-Teil des Strommonitors: GTK 3 / Cairo, eingebunden via ctypes.
 
 Bewusst ohne externe Python-Pakete (kein PyGObject/PyQt), damit das Programm
-auf jedem Standard-Linux mit GTK 3 läuft.
+auf jedem Standard-Linux bzw. Windows (mit GTK-3-DLLs, z. B. MSYS2) läuft.
 """
 
 import ctypes
 import math
+import os
 import time
 from collections import deque
 
 from power_monitor import (PowerMonitor, EuroZaehler, load_preis, save_preis,
-                           cpu_model, gpu_model, color_for,
+                           cpu_model, gpu_model, color_for, IS_WINDOWS,
                            BG, CARD, FG, SUB, ACCENT, HISTORY, POLL_MS)
 
-GLIB = ctypes.CDLL("libglib-2.0.so.0")
-GOBJ = ctypes.CDLL("libgobject-2.0.so.0")
-GTK = ctypes.CDLL("libgtk-3.so.0")
-CAIRO = ctypes.CDLL("libcairo.so.2")
+# Kandidaten pro Bibliothek: Linux-soname zuerst, dann Windows-DLL-Namen.
+# Unter Windows liegen die DLLs je nach Installation in verschiedenen
+# MSYS2-Umgebungen — zusätzlich deren Standardpfade absuchen.
+_BIN_DIRS = ([os.path.join(os.environ.get("MSYS_PREFIX", "C:/msys64"), d, "bin")
+              for d in ("ucrt64", "mingw64", "clang64")] if IS_WINDOWS else [])
+
+
+def _dll(names):
+    for n in names:
+        try:
+            return ctypes.CDLL(n)
+        except OSError:
+            continue
+    for n in names:
+        for d in _BIN_DIRS:
+            try:
+                return ctypes.CDLL(os.path.join(d, n))
+            except OSError:
+                continue
+    raise OSError("Bibliothek nicht gefunden: " + ", ".join(names))
+
+
+GLIB = _dll(["libglib-2.0.so.0", "libglib-2.0-0.dll", "libglib-2.0.dll"])
+GOBJ = _dll(["libgobject-2.0.so.0", "libgobject-2.0-0.dll", "libgobject-2.0.dll"])
+GTK = _dll(["libgtk-3.so.0", "libgtk-3-0.dll", "libgtk-3.dll"])
+CAIRO = _dll(["libcairo.so.2", "libcairo-2.dll", "cairo.dll"])
 
 V = ctypes.c_void_p
 I = ctypes.c_int

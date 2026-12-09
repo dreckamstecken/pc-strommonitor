@@ -1,6 +1,6 @@
 # PC-Strommonitor
 
-Live-Stromverbrauchsmessung für Desktop-PCs (Linux) — eine kleine GTK-3/Cairo-GUI,
+Live-Stromverbrauchsmessung für Desktop-PCs (Linux & Windows) — eine kleine GTK-3/Cairo-GUI,
 die den Verbrauch pro Komponente anzeigt.
 
 ![Icon](icon.png)
@@ -20,12 +20,17 @@ die den Verbrauch pro Komponente anzeigt.
 
 - Python 3 mit `ctypes` (stdlib)
 - GTK 3 + Cairo Systembibliotheken (keine Python-Bindings nötig — ctypes direkt)
-- Optional: `nvidia-smi` für GPU-Messung
+  - Linux: im System vorhanden
+  - Windows: z. B. via [MSYS2](https://www.msys2.org/) (`pacman -S mingw-w64-ucrt-x86_64-gtk3`) — `gui.py` sucht die DLLs automatisch
+- Optional: `nvidia-smi` für GPU-Messung (Linux + Windows)
 
 ## Start
 
 ```sh
+# Linux
 python3 gui.py
+# Windows (python.exe muss auf dem PATH sein, z. B. MSYS2 ucrt64)
+python gui.py
 ```
 
 oder per Desktop-Datei `strommonitor.desktop`.
@@ -50,3 +55,4 @@ Entwickelt in sechs Snapshots, alle als Tags erhalten:
 - `v1.3.0` – Feinschliff Layout
 - `v1.4.0` – Snapshot-Stand vor SSD-Dynamik
 - `v1.5.0` – Dynamische SSD-Erkennung, Fensterhöhe skaliert automatisch
+- `v1.6.0` – Windows-Port: CPU-Last via `GetSystemTimes`, CPU-Name via Registry, SSDs via PowerShell CIM, GTK3-DLL-Auflösung

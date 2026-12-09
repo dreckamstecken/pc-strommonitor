@@ -16,8 +16,11 @@ Preise werden im GUI-Fenster eingetragen und in preis.json gespeichert.
 import glob
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+IS_WINDOWS = sys.platform == "win32"
 
 # ---------------------------------------------------------------- Konfiguration
 
@@ -89,7 +92,17 @@ def read_file(path):
 
 
 def cpu_model():
-    """Erkannten CPU-Namen aus /proc/cpuinfo lesen (z. B. 'AMD Ryzen 7 …')."""
+    """Erkannten CPU-Namen lesen (Linux: /proc/cpuinfo, Windows: Registry)."""
+    if IS_WINDOWS:
+        try:
+            import winreg
+            k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                               r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
+            name = winreg.QueryValueEx(k, "ProcessorNameString")[0]
+            winreg.CloseKey(k)
+            return name.strip()
+        except OSError:
+            return None
     txt = read_file("/proc/cpuinfo")
     if txt:
         for line in txt.splitlines():
@@ -111,8 +124,11 @@ def gpu_model():
 
 
 def find_ssd():
-    """Findet nicht-flüchtige Laufwerke unter /sys/block und liefert
-    [(Anzeigename, Schätzwert_W), …] – z. B. [('Samsung SSD 970 EVO Plus 2TB', 4.0)]."""
+    """Findet nicht-flüchtige Laufwerke und liefert
+    [(Anzeigename, Schätzwert_W), …] – z. B. [('Samsung SSD 970 EVO Plus 2TB', 4.0)].
+    Linux: /sys/block · Windows: PowerShell CIM."""
+    if IS_WINDOWS:
+        return _find_ssd_windows()
     out = []
     seen = {}
     for pattern in ("/sys/block/nvme*", "/sys/block/sd*"):
@@ -132,6 +148,36 @@ def find_ssd():
     return out
 
 
+def _find_ssd_windows():
+    """SSDs via PowerShell CIM abfragen (einmalig beim Start)."""
+    ps = ("Get-PhysicalDisk | Where-Object { $_.MediaType -eq 'SSD' -or "
+          "$_.BusType -eq 'NVMe' } | "
+          "Select-Object FriendlyName, BusType | ConvertTo-Csv -NoTypeInformation")
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            capture_output=True, text=True, timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout.strip()
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return []
+    out = []
+    seen = {}
+    for line in out.splitlines()[1:]:  # Header überspringen
+        parts = [p.strip('"') for p in line.split('","')]
+        if len(parts) < 1 or not parts[0]:
+            continue
+        model = parts[0]
+        if model in seen:  # doppelte Modellnamen eindeutig machen
+            seen[model] += 1
+            model = f"{model} ({len(seen)})"
+        else:
+            seen[model] = 1
+        est = EST_NVME if (len(parts) > 1 and parts[1] == "NVMe") else EST_SATA
+        out.append((model, est))
+    return out
+
+
 def find_hwmon():
     """Gibt (hwmon_dir, typ) für k10temp/zenpower und asus-board zurück."""
     cpu = board = None
@@ -145,7 +191,9 @@ def find_hwmon():
 
 
 def find_rapl():
-    """RAPL-Package- energy_counter (in µJ)."""
+    """RAPL-Package- energy_counter (in µJ); Windows: None → CPU-Fallback."""
+    if IS_WINDOWS:
+        return None
     p = "/sys/class/powercap/intel-rapl:0/energy_counter"
     v = read_file(p)
     try:
@@ -155,8 +203,21 @@ def find_rapl():
 
 
 def cpu_load_percent():
-    """CPU-Last in % aus /proc/stat (delta über zwei Aufrufe)."""
+    """CPU-Last in % aus zwei Aufrufen (Delta).
+    Linux: /proc/stat · Windows: kernel32.GetSystemTimes."""
     def snapshot():
+        if IS_WINDOWS:
+            import ctypes
+            from ctypes import Structure, byref, c_ulong
+
+            class FileTime(Structure):
+                _fields_ = [("lo", c_ulong), ("hi", c_ulong)]
+
+            idle, kern, user = FileTime(), FileTime(), FileTime()
+            ctypes.windll.kernel32.GetSystemTimes(byref(idle), byref(kern), byref(user))
+            # kernelzeit enthält die idle-Zeit → idle gesondert abziehen
+            return ((idle.hi << 32) | idle.lo,
+                    ((kern.hi << 32) | kern.lo) + ((user.hi << 32) | user.lo))
         with open("/proc/stat") as f:
             parts = f.readline().split()[1:]
         vals = list(map(int, parts))
