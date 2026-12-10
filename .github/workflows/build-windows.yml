@@ -31,9 +31,16 @@ jobs:
           PATH: /c/msys64/ucrt64/bin:$PATH
         run: |
           pip install pyinstaller pillow
+          # Alle UCRT64-DLLs (GTK3 + Abhängigkeiten) explizit ins Bundle:
+          # PyInstaller sieht die ctypes-Ladevorgänge zur Laufzeit nicht.
+          ADD_BIN="$(for f in /c/msys64/ucrt64/bin/*.dll; do
+                       printf -- '--add-binary %s;.\n' "$f"
+                     done)"
+          # shellcheck disable=SC2086
           pyinstaller --onefile --windowed --name Strommonitor \
             --icon icon.png \
             --hidden-import ctypes \
+            $ADD_BIN \
             gui.py
 
       - name: Release-Asset anhängen

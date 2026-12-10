@@ -7,6 +7,7 @@ auf jedem Standard-Linux bzw. Windows (mit GTK-3-DLLs, z. B. MSYS2) läuft.
 import ctypes
 import math
 import os
+import sys
 import time
 from collections import deque
 
@@ -19,6 +20,10 @@ from power_monitor import (PowerMonitor, EuroZaehler, load_preis, save_preis,
 # MSYS2-Umgebungen — zusätzlich deren Standardpfade absuchen.
 _BIN_DIRS = ([os.path.join(os.environ.get("MSYS_PREFIX", "C:/msys64"), d, "bin")
               for d in ("ucrt64", "mingw64", "clang64")] if IS_WINDOWS else [])
+# PyInstaller-Onefile-Entpackungsverzeichnis (dort liegen die gebündelten DLLs)
+_MEIPASS = getattr(sys, "_MEIPASS", None)
+if _MEIPASS:
+    _BIN_DIRS.insert(0, _MEIPASS)
 
 
 def _dll(names):
