@@ -1,9 +1,13 @@
+<div align="center">
+
 # PC-Strommonitor
+
+![Icon](icon.png)
+
+</div>
 
 Live-Stromverbrauchsmessung für Desktop-PCs (Linux & Windows) — eine kleine GTK-3/Cairo-GUI,
 die den Verbrauch pro Komponente anzeigt.
-
-![Icon](icon.png)
 
 ## Features
 
