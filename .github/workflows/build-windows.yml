@@ -18,8 +18,17 @@ jobs:
         with:
           python-version: "3.12"
 
+      # GTK-3-DLLs (libgtk-3, libglib-2.0, …) für PyInstaller bereitstellen
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gtk3
+
       - name: PyInstaller
         shell: bash
+        env:
+          PATH: /c/msys64/ucrt64/bin:$PATH
         run: |
           pip install pyinstaller pillow
           pyinstaller --onefile --windowed --name Strommonitor \
