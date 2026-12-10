@@ -236,7 +236,8 @@ class App:
         # --- Dark-/Light-Mode-Toggle
         self._dark = True
         self.theme_btn = GTK.gtk_button_new_with_label("\u2600 Hell".encode())
-        GTK.gtk_box_pack_start(row, self.theme_btn, False, False, 0)
+        GTK.gtk_widget_set_margin_end(self.theme_btn, 14)  # = linker Rand-Abstand
+        GTK.gtk_box_pack_end(row, self.theme_btn, False, False, 0)
         self._theme_cb = CLICK_FUNC(lambda w, d=None: self._toggle_theme())
         GOBJ.g_signal_connect_data(self.theme_btn, b"clicked",
                                    self._theme_cb, None, None, 0)
