@@ -19,14 +19,16 @@ jobs:
           python-version: "3.12"
 
       - name: PyInstaller
+        shell: bash
         run: |
           pip install pyinstaller pillow
-          pyinstaller --onefile --windowed --name Strommonitor `
-            --icon icon.png `
-            --hidden-import ctypes `
+          pyinstaller --onefile --windowed --name Strommonitor \
+            --icon icon.png \
+            --hidden-import ctypes \
             gui.py
 
       - name: Release-Asset anhängen
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
