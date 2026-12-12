@@ -33,14 +33,27 @@ jobs:
           pip install pyinstaller pillow
           # Alle UCRT64-DLLs (GTK3 + Abhängigkeiten) explizit ins Bundle:
           # PyInstaller sieht die ctypes-Ladevorgänge zur Laufzeit nicht.
-          ADD_BIN="$(for f in /c/msys64/ucrt64/bin/*.dll; do
-                       printf -- '--add-binary %s;.\n' "$f"
-                     done)"
-          # shellcheck disable=SC2086
+          MSYS_BIN="/c/msys64/ucrt64/bin"
+          if [ ! -d "$MSYS_BIN" ]; then
+            echo "UCRT64-Bin-Ordner fehlt: $MSYS_BIN" >&2
+            ls -la /c/msys64 2>/dev/null || true
+            exit 1
+          fi
+          shopt -s nullglob
+          DLLS=("$MSYS_BIN"/*.dll)
+          if [ ${#DLLS[@]} -eq 0 ]; then
+            echo "Keine DLLs in $MSYS_BIN gefunden!" >&2
+            exit 1
+          fi
+          echo "${#DLLS[@]} DLLs gefunden, bündle sie:"
+          ADD_BIN=()
+          for f in "${DLLS[@]}"; do
+            ADD_BIN+=(--add-binary "$(cygpath -w "$f");.")
+          done
           pyinstaller --onefile --windowed --name Strommonitor \
             --icon icon.png \
             --hidden-import ctypes \
-            $ADD_BIN \
+            "${ADD_BIN[@]}" \
             gui.py
 
       - name: Release-Asset anhängen
