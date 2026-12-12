@@ -27,18 +27,27 @@ jobs:
 
       - name: PyInstaller
         shell: bash
-        env:
-          PATH: /c/msys64/ucrt64/bin:$PATH
         run: |
           pip install pyinstaller pillow
-          # Alle UCRT64-DLLs (GTK3 + Abhängigkeiten) explizit ins Bundle:
-          # PyInstaller sieht die ctypes-Ladevorgänge zur Laufzeit nicht.
-          MSYS_BIN="/c/msys64/ucrt64/bin"
-          if [ ! -d "$MSYS_BIN" ]; then
-            echo "UCRT64-Bin-Ordner fehlt: $MSYS_BIN" >&2
-            ls -la /c/msys64 2>/dev/null || true
+          # UCRT64-Bin-Ordner ermitteln: setup-msys2 extrahiert nach
+          # %RUNNER_TEMP%\setup-msys2, das Image hat aber nur ein leeres
+          # /c/msys64/ucrt64. Kandidatenliste statt hartem Pfad.
+          MSYS_BIN=""
+          for cand in \
+            "${MSYSTEM_PREFIX:-}/bin" \
+            "/c/msys64/ucrt64/bin" \
+            "$(cygpath -u "$RUNNER_TEMP")/setup-msys2/ucrt64/bin"; do
+            if [ -n "$cand" ] && [ -d "$cand" ]; then MSYS_BIN="$cand"; break; fi
+          done
+          if [ -z "$MSYS_BIN" ]; then
+            echo "UCRT64-Bin-Ordner nicht gefunden!" >&2
+            ls -la /c/msys64 "$RUNNER_TEMP" 2>/dev/null || true
             exit 1
           fi
+          echo "UCRT64-Bin: $MSYS_BIN"
+          export PATH="$MSYS_BIN:$PATH"
+          # Alle UCRT64-DLLs (GTK3 + Abhängigkeiten) explizit ins Bundle:
+          # PyInstaller sieht die ctypes-Ladevorgänge zur Laufzeit nicht.
           shopt -s nullglob
           DLLS=("$MSYS_BIN"/*.dll)
           if [ ${#DLLS[@]} -eq 0 ]; then
