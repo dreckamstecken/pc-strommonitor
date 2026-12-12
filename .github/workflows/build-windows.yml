@@ -37,7 +37,11 @@ jobs:
             "${MSYSTEM_PREFIX:-}/bin" \
             "/c/msys64/ucrt64/bin" \
             "$(cygpath -u "$RUNNER_TEMP")/setup-msys2/ucrt64/bin"; do
-            if [ -n "$cand" ] && [ -d "$cand" ]; then MSYS_BIN="$cand"; break; fi
+            # Nur akzeptieren, wenn die GTK-DLLs wirklich dort liegen
+            # (sonst greift z. B. Git-Bash' /bin mit falschen DLLs).
+            if [ -n "$cand" ] && compgen -G "$cand/libgtk-3-0.dll" >/dev/null 2>&1; then
+              MSYS_BIN="$cand"; break
+            fi
           done
           if [ -z "$MSYS_BIN" ]; then
             echo "UCRT64-Bin-Ordner nicht gefunden!" >&2
