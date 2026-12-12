@@ -29,18 +29,22 @@ jobs:
         shell: bash
         run: |
           pip install pyinstaller pillow
-          # UCRT64-Bin-Ordner ermitteln: setup-msys2 extrahiert nach
-          # %RUNNER_TEMP%\setup-msys2, das Image hat aber nur ein leeres
-          # /c/msys64/ucrt64. Kandidatenliste statt hartem Pfad.
+          # UCRT64-Bin-Ordner ermitteln: Der Build-Step laeuft in Git-Bash
+          # (nicht MSYS2-Bash), dort kennt $RUNNER_TEMP (D:\a\_temp) keinen
+          # Unix-Pfad und setup-msys2 installiert an einem unbekannten Ort.
+          # Deshalb: libgtk-3-0.dll per find unter allen moeglichen Wurzeln
+          # suchen und den enthaltenen bin-Ordner verwenden.
           MSYS_BIN=""
-          for cand in \
-            "${MSYSTEM_PREFIX:-}/bin" \
-            "/c/msys64/ucrt64/bin" \
-            "$(cygpath -u "$RUNNER_TEMP")/setup-msys2/ucrt64/bin"; do
-            # Nur akzeptieren, wenn die GTK-DLLs wirklich dort liegen
-            # (sonst greift z. B. Git-Bash' /bin mit falschen DLLs).
-            if [ -n "$cand" ] && compgen -G "$cand/libgtk-3-0.dll" >/dev/null 2>&1; then
-              MSYS_BIN="$cand"; break
+          for base in "$RUNNER_TEMP" /c/msys64 /d/msys64 "$GITHUB_WORKSPACE"; do
+            [ -d "$base" ] || continue
+            base=${base//\\//}
+            dll=$(find "$base" -maxdepth 6 -name 'libgtk-3-0.dll' 2>/dev/null | head -1)
+            if [ -n "$dll" ]; then
+              # Backslashes (Git-Bash-Pfade) in Slashes wandeln, sonst
+              # frisst bash die Backslashes beim Glob-Kandidatencheck.
+              dir=$(dirname "$dll")
+              MSYS_BIN=${dir//\\//}
+              break
             fi
           done
           if [ -z "$MSYS_BIN" ]; then
