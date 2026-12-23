@@ -11,8 +11,8 @@ die den Verbrauch pro Komponente anzeigt.
 
 ## Features
 
-- **CPU** via Intel/AMD RAPL (`/sys/class/powercap/`) — echte Messung
-- **GPU** via `nvidia-smi` — echte Messung
+- **CPU** via Intel/AMD RAPL (`/sys/class/powercap/`) — echte Messung, alle Sockets
+- **GPUs werden alle erkannt** (NVIDIA via `nvidia-smi`, AMD/Intel via `hwmon` unter Linux) — eigene Zeile pro GPU
 - **RAM, SSDs, Mainboard & Lüfter** — anpassbare Schätzwerte
 - **SSDs werden dynamisch erkannt** (`/sys/block/`, NVMe vs. SATA)
 - Sparklines pro Komponente, Gesamtsparkline, Hochrechnung €/h
@@ -62,3 +62,4 @@ Entwickelt in sieben Snapshots, alle als Tags erhalten:
 - `v1.5.0` – Dynamische SSD-Erkennung, Fensterhöhe skaliert automatisch
 - `v1.6.0` – Windows-Port: CPU-Last via `GetSystemTimes`, CPU-Name via Registry, SSDs via PowerShell CIM, GTK3-DLL-Auflösung
 - `v1.7.0` – Dark-/Light-Mode-Toggle (Catppuccin Mocha/Latte), RAPL-Counter-Fix (`energy_uj`), `nvidia-smi` via `flatpak-spawn` in der Flatpak-Sandbox
+- `v1.8.0` – Multi-GPU-Erkennung (alle NVIDIA/AMD/Intel-GPUs, eigene Zeile + Modellname pro GPU), Multi-Socket-CPU-Erkennung

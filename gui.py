@@ -12,7 +12,7 @@ import time
 from collections import deque
 
 from power_monitor import (PowerMonitor, EuroZaehler, load_preis, save_preis,
-                           cpu_model, gpu_model, color_for, IS_WINDOWS,
+                           cpu_model, color_for, IS_WINDOWS,
                            Theme, set_theme, HISTORY, POLL_MS)
 
 # Kandidaten pro Bibliothek: Linux-soname zuerst, dann Windows-DLL-Namen.
@@ -196,7 +196,10 @@ class App:
         self.latest = {k: 0.0 for k in rows + ["Gesamt"]}
         self.start = time.monotonic()
         self.sparks = {}   # komponente -> deque von Punkten für Sparkline
-        self._hw = {"CPU": cpu_model(), "GPU": gpu_model()}  # erkannte Modellnamen
+        # Erkannte Modellnamen pro Zeile: CPUs (alle Sockets = gleiche CPU)
+        cm = cpu_model()
+        self._hw = {row: cm for row in self.mon.cpu_rows if cm}
+        self._hw.update({label: model for label, _meter, model in self.mon.gpus if model})
         self._build_window()
 
     # ------------------------------------------------------------ GTK aufbauen
@@ -332,7 +335,7 @@ class App:
 
         # --- Fußnote
         self._text(cr, pad, h - 14,
-                   "CPU: RAPL · GPU: nvidia-smi · RAM/SSD/Mainboard: Schätzwerte (anpassbar in power_monitor.py)",
+                   "CPU: RAPL · GPU: nvidia-smi/hwmon · RAM/SSD/Mainboard: Schätzwerte (anpassbar in power_monitor.py)",
                    10, Theme.SUB)
         return 0
 

@@ -3,8 +3,11 @@
 Strommonitor – zeigt den Stromverbrauch des PCs live an.
 
 Komponenten:
-  CPU   : gemessen über RAPL (energy_uj) bzw. Schätzwert aus CPU-Last
-  GPU   : gemessen über nvidia-smi (power.draw)
+  CPU   : gemessen über RAPL (energy_uj) bzw. Schätzwert aus CPU-Last;
+          bei mehreren Sockets eine Zeile pro CPU-Modell
+  GPU   : gemessen über nvidia-smi (power.draw); AMD/Intel-GPUs via
+          sysfs-Histogramme (Linux) bzw. WMI/CIM (Windows);
+          eine Zeile pro erkannte GPU (GPU 1, GPU 2, …)
   Rest  : Schätzwerte (RAM, SSDs, Mainboard & Lüfter) – unten anpassbar
 
 Start:   python3 power_monitor.py     (GUI)
@@ -147,13 +150,34 @@ def _nvidia_smi(args):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
 
 
-def gpu_model():
-    """Erkannten GPU-Namen via nvidia-smi lesen (z. B. 'NVIDIA GeForce RTX 2080')."""
+def gpu_models():
+    """Erkannte GPU-Namen via nvidia-smi lesen (Liste, z. B.
+    ['NVIDIA GeForce GTX 1660 Ti', 'NVIDIA GeForce RTX 2080'])."""
     try:
         out = _nvidia_smi(["--query-gpu=name", "--format=csv,noheader"]).strip()
-        return out.splitlines()[0].strip() if out else None
-    except (FileNotFoundError, IndexError, OSError, subprocess.TimeoutExpired):
-        return None
+        return [line.strip() for line in out.splitlines() if line.strip()]
+    except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
+        return []
+
+
+def cpu_socket_count():
+    """Anzahl verbauter CPU-Sockets (Linux: /sys/devices/system/cpu;
+    Windows: Registry). 1 = Single-Socket."""
+    if IS_WINDOWS:
+        return 1
+    n = len(glob.glob("/sys/devices/system/node/node*"))
+    return max(1, n)
+
+
+def gpu_models_windows():
+    """Alle GPU-Namen via PowerShell CIM abfragen (Windows, einmalig)."""
+    ps = "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name"
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                             capture_output=True, text=True, timeout=15).stdout
+        return [line.strip() for line in out.splitlines() if line.strip()]
+    except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
+        return []
 
 
 def find_ssd():
@@ -223,11 +247,12 @@ def find_hwmon():
     return cpu, board
 
 
-def find_rapl():
-    """RAPL-Package- energy_uj (in µJ); Windows: None → CPU-Fallback."""
+def find_rapl(index=0):
+    """RAPL-Package- energy_uj eines Sockets (in µJ);
+    Windows: None → CPU-Fallback."""
     if IS_WINDOWS:
         return None
-    p = "/sys/class/powercap/intel-rapl:0/energy_uj"
+    p = f"/sys/class/powercap/intel-rapl:{index}/energy_uj"
     v = read_file(p)
     try:
         return int(v)
@@ -268,12 +293,13 @@ def cpu_load_percent():
 class Meter:
     """Wandelt einen energy_uj-Zählerstand (µJ) in Watt um."""
 
-    def __init__(self):
+    def __init__(self, index=0):
+        self.index = index
         self.prev_energy = None
         self.prev_t = None
 
     def read(self):
-        e = find_rapl()
+        e = find_rapl(self.index)
         now = time.monotonic()
         w = None
         if e is not None:
@@ -285,22 +311,66 @@ class Meter:
 
 
 class NvidiaGpu:
-    def __init__(self):
-        self.available = False
-        try:
-            out = _nvidia_smi(["--query-gpu=power.draw", "--format=csv,noheader,nounits"])
-            self.available = bool(out.strip())
-        except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
-            pass
+    """Eine NVIDIA-GPU: liest power.draw für ihren eigenen Index."""
+
+    def __init__(self, index=0):
+        self.index = index
 
     def read(self):
-        if not self.available:
-            return None
         try:
-            out = _nvidia_smi(["--query-gpu=power.draw", "--format=csv,noheader,nounits"])
-            return float(out.strip().splitlines()[0])
-        except (ValueError, IndexError, OSError, subprocess.TimeoutExpired):
+            out = _nvidia_smi(["--query-gpu=index,power.draw",
+                               "--format=csv,noheader,nounits"])
+        except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
             return None
+        for line in out.strip().splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) >= 2 and parts[0] == str(self.index):
+                try:
+                    return float(parts[1])
+                except ValueError:
+                    return None
+        return None
+
+
+class HwmonGpu:
+    """AMD/Intel-GPU via sysfs power1_average (µW → W)."""
+
+    def __init__(self, hwmon_dir):
+        self.path = hwmon_dir + "/power1_average"
+
+    def read(self):
+        try:
+            return int(read_file(self.path)) / 1e6
+        except (TypeError, ValueError):
+            return None
+
+
+class EstGpu:
+    """Fallback-GPU: konstanter Schätzwert, wenn nichts erkannt wird."""
+
+    def read(self):
+        return EST_GPU
+
+
+def find_gpus():
+    """Erkennt alle GPUs → [(Label, Meter, Modell), …].
+    NVIDIA via nvidia-smi (alle Indizes), AMD/Intel via hwmon
+    power1_average (Linux); Windows: CIM für Namen, nvidia-smi bzw.
+    Schätzwert für Leistung."""
+    if IS_WINDOWS:
+        out = []
+        for i, model in enumerate(gpu_models_windows()):
+            meter = NvidiaGpu(i) if "nvidia" in model.lower() else EstGpu()
+            out.append((f"GPU {i + 1}", meter, model))
+        return out
+    out = []
+    for i, model in enumerate(gpu_models()):
+        out.append((f"GPU {i + 1}", NvidiaGpu(i), model))
+    for d in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        name = read_file(d + "/name")
+        if name in ("amdgpu", "intel-gpu") and read_file(d + "/power1_average"):
+            out.append((f"GPU {len(out) + 1}", HwmonGpu(d), None))
+    return out
 
 
 class CpuLoadEstimate:
@@ -333,15 +403,20 @@ class EuroZaehler:
 
 class PowerMonitor:
     def __init__(self):
-        self.rapl = Meter()
-        self.rapl_w = None
-        self.gpu = NvidiaGpu()
         self.cpu_est = CpuLoadEstimate()
         self.start = time.monotonic()
         self.arbeitspreis = load_preis()
+        # CPUs: eine Zeile pro Socket ( RAPL pro Socket, sonst Schätzwert)
+        n_cpu = cpu_socket_count()
+        self.cpu_rows = ["CPU"] if n_cpu == 1 else [f"CPU {i + 1}" for i in range(n_cpu)]
+        self.cpu_meters = [Meter(i) for i in range(n_cpu)]
+        # GPUs: eine Zeile pro erkannter GPU (NVIDIA/AMD/Intel), sonst Fallback
+        self.gpus = find_gpus() or [("GPU 1", EstGpu(), None)]
         # SSDs dynamisch erkennen: jede erkannte SSD bekommt eine eigene Zeile
         self.ssds = find_ssd()
-        self.rows = (["CPU", "GPU", "RAM"]
+        self.rows = (self.cpu_rows
+                     + [label for label, _, _ in self.gpus]
+                     + ["RAM"]
                      + [name for name, _ in self.ssds]
                      + ["Mainboard & Lüfter"])
 
@@ -351,13 +426,14 @@ class PowerMonitor:
 
     def sample(self):
         """Liefert dict {komponente: watt} inkl. Gesamtsumme."""
-        w = self.rapl.read()
-        self.rapl_w = w
-        cpu = w if w is not None else self.cpu_est.read()
-        gpu = self.gpu.read()
-        if gpu is None:
-            gpu = EST_GPU
-        result = {"CPU": cpu, "GPU": gpu, "RAM": EST_RAM}
+        result = {}
+        for row, meter in zip(self.cpu_rows, self.cpu_meters):
+            w = meter.read()
+            result[row] = w if w is not None else self.cpu_est.read()
+        for label, meter, _model in self.gpus:
+            g = meter.read()
+            result[label] = g if g is not None else EST_GPU
+        result["RAM"] = EST_RAM
         for name, est in self.ssds:
             result[name] = est
         result["Mainboard & Lüfter"] = EST_BOARD
